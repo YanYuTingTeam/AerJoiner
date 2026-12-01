@@ -64,7 +64,7 @@ public class AerJoinerCommand implements CommandExecutor {
             }
             sender.sendMessage("§6--- ALL ---");
             for (CategoryData category : categories) {
-                String methodTag = "redis".equals(category.getMethod()) ? " §d[redis]" : " §7[motd]";
+                String methodTag = " §d[" + category.getMethod() + "]";
                 sender.sendMessage("§b" + category.getName() + " §f- " + category.getDisplayName() + methodTag + " §7(" + category.getServerNames().size() + "个房间)");
             }
         } else {
@@ -79,11 +79,11 @@ public class AerJoinerCommand implements CommandExecutor {
                 sender.sendMessage("§e分组 " + categoryName + " 为空");
                 return;
             }
-            String methodTag = "redis".equals(category.getMethod()) ? " [redis]" : " [motd]";
+            String methodTag = " [" + category.getMethod() + "]";
             sender.sendMessage("§6--- " + category.getDisplayName() + methodTag + " ---");
             for (ServerData server : servers) {
                 String status;
-                if ("redis".equals(category.getMethod())) {
+                if (category.hasRoomStates()) {
                     String state = server.getState();
                     boolean joinable = category.getJoinableStates().contains(state);
                     status = (joinable ? "§a" : "§c") + state + "§7(" + server.getPlayerCount() + "/" + server.getMaxPlayers() + ")";
@@ -156,5 +156,6 @@ public class AerJoinerCommand implements CommandExecutor {
         sender.sendMessage("§b/aerjoiner list [分组] §f- 列出所有分组或指定分组的房间");
         sender.sendMessage("§b/aerjoiner getmotd <ip>[:port] §f- 测试 SLP Ping");
         sender.sendMessage("§b/join <分组> §f- 快速加入的快捷方式");
+        sender.sendMessage("§b/join gui [分组] §f- 打开选房菜单");
     }
 }

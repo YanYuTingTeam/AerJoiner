@@ -46,6 +46,7 @@ public class CategoryData {
     public String getName() { return name; }
     public String getDisplayName() { return displayName; }
     public String getMethod() { return method; }
+    public boolean hasRoomStates() { return "redis".equals(method) || "matchcore".equals(method); }
     public List<String> getRedisModes() { return redisModes; }
     public Set<String> getJoinableStates() { return joinableStates; }
     public String getRedisChannel() { return redisChannel; }

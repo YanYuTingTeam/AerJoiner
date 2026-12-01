@@ -1,0 +1,9 @@
+enabled: false
+endpoint: "http://127.0.0.1:8080"
+secret: "" # 可通过 SECURITY_SECRET 环境变量配置
+proxy: "0"
+server: "" # 代理配置内的子服名，与 MatchCore 房间配置一致
+require-reservation: true # 专用游戏服只接收已匹配的连接；迁移期间可允许旧入口
+adapter: "server" # server 为单房间子服，bedwars 使用 BedwarsRel 实际入房/离房事件
+game: "" # server 模式必须填房间 ID，bedwars 模式使用 BedwarsRel 游戏名作为房间 ID
+room-status: "waiting" # server 模式固定上报 waiting/running/closed，external 表示由玩法负责上报与续租

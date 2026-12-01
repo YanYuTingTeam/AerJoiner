@@ -65,7 +65,7 @@ public class AerJoinerExpansion extends PlaceholderExpansion {
         servers = plugin.getServerManager().getServersInCategory(name);
         if (servers == null || servers.isEmpty()) return "0";
 
-        if ("redis".equals(category.getMethod())) {
+        if (category.hasRoomStates()) {
             return handleRedisPlaceholder(actualType, servers, category.getJoinableStates());
         } else {
             return handleMotdPlaceholder(actualType, servers, category.getPrefixJoinablePatterns());

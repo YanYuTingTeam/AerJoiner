@@ -86,7 +86,7 @@ public class JoinGUIListener implements Listener {
             joinGUI.openRoomGUI(player, categoryName);
         } else {
             String arenaName = stripColor(displayName);
-            String categoryName = findCategoryByRoomDisplayName(displayName);
+            String categoryName = state != null ? state.categoryName : findCategoryByRoomDisplayName(displayName);
             if (categoryName == null) return;
 
             CategoryData category = plugin.getServerManager().getCategory(categoryName);
@@ -119,7 +119,7 @@ public class JoinGUIListener implements Listener {
     private String findCategoryByRoomDisplayName(String roomDisplayName) {
         String clean = stripColor(roomDisplayName);
         for (CategoryData category : plugin.getServerManager().getCategories()) {
-            if ("redis".equals(category.getMethod())) {
+            if (category.hasRoomStates()) {
                 for (ServerData server : category.getCategoryServers().values()) {
                     if (server.getDisplayName().equals(clean)) return category.getName();
                 }
@@ -135,7 +135,7 @@ public class JoinGUIListener implements Listener {
 
     private ServerData findServerByDisplayName(CategoryData category, String roomDisplayName) {
         String clean = stripColor(roomDisplayName);
-        if ("redis".equals(category.getMethod())) {
+        if (category.hasRoomStates()) {
             for (ServerData server : category.getCategoryServers().values()) {
                 if (server.getDisplayName().equals(clean)) return server;
             }
@@ -149,7 +149,7 @@ public class JoinGUIListener implements Listener {
     }
 
     private boolean isJoinable(ServerData server, CategoryData category) {
-        if ("redis".equals(category.getMethod())) {
+        if (category.hasRoomStates()) {
             return category.getJoinableStates().contains(server.getState());
         }
         return server.getPlayerCount() >= 0;

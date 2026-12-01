@@ -11,6 +11,7 @@
         <shared.libs>${project.basedir}/../libs</shared.libs>
     </properties>
     <dependencies>
+        <dependency><groupId>com.aermini</groupId><artifactId>matchcore-client</artifactId><version>${project.version}</version></dependency>
         <dependency><groupId>org.spigotmc</groupId><artifactId>spigot-api</artifactId></dependency>
         <dependency><groupId>net.md-5</groupId><artifactId>bungeecord-chat</artifactId></dependency>
         <dependency><groupId>com.connorlinfoot</groupId><artifactId>TitleAPI</artifactId></dependency>

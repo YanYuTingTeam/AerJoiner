@@ -63,6 +63,10 @@ public class JoinLogic {
         if (!player.isOnline() || Bukkit.getPlayer(player.getUniqueId()) != player) {
             return;
         }
+        if (plugin.getMatchGateway() != null) {
+            plugin.getMatchGateway().join(player, categoryName, arenaName);
+            return;
+        }
         CategoryData category = plugin.getServerManager().getCategory(categoryName);
         if (category == null) {
             sendTitle(player, "failed.no_group");

@@ -174,6 +174,7 @@ public class ServerManager {
     // ==================== 加载服务器分组 ====================
 
     public void loadServers() {
+        if (plugin.getMatchGateway() != null) return;
         // 重新加载 ip-map，确保 /aerjoiner reload 后 ip-map 也是最新的
         loadIpMap();
 
@@ -300,11 +301,14 @@ public class ServerManager {
 
     // ==================== 定时更新 ====================
 
-    private boolean isUpdating = false;
+    private final java.util.concurrent.atomic.AtomicBoolean isUpdating = new java.util.concurrent.atomic.AtomicBoolean();
     public void updateAllServers() {
-        if (isUpdating) return;
-        isUpdating = true;
+        if (!isUpdating.compareAndSet(false, true)) return;
         try {
+            if (plugin.getMatchGateway() != null) {
+                plugin.getMatchGateway().refresh();
+                return;
+            }
             for (ServerData server : servers.values()) {
                 if (server.getState().isEmpty()) {
                     updateServerStatusByPing(server);
@@ -312,7 +316,7 @@ public class ServerManager {
             }
             updateRedisGroups();
         } finally {
-            isUpdating = false;
+            isUpdating.set(false);
         }
     }
 
@@ -371,14 +375,16 @@ public class ServerManager {
         return null;
     }
 
-    public CategoryData getCategory(String name) { return categories.get(name); }
+    public CategoryData getCategory(String name) {
+        return plugin.getMatchGateway() == null ? categories.get(name) : plugin.getMatchGateway().categories().get(name);
+    }
 
     public ServerData getServer(String name) { return servers.get(name); }
 
     public Collection<ServerData> getServersInCategory(String categoryName) {
         CategoryData category = getCategory(categoryName);
         if (category == null) return Collections.emptyList();
-        if ("redis".equals(category.getMethod())) {
+        if (category.hasRoomStates()) {
             return category.getServerNames().stream()
                     .map(name -> category.getCategoryServers().get(name))
                     .filter(Objects::nonNull)
@@ -391,10 +397,16 @@ public class ServerManager {
     }
 
     public Collection<ServerData> getServersByPrefix(String prefix) {
+        if (plugin.getMatchGateway() != null) {
+            return getCategories().stream().flatMap(category -> category.getCategoryServers().values().stream())
+                    .filter(room -> room.getName().startsWith(prefix)).collect(Collectors.toList());
+        }
         return servers.values().stream()
                 .filter(server -> server.getName().startsWith(prefix))
                 .collect(Collectors.toList());
     }
 
-    public Collection<CategoryData> getCategories() { return categories.values(); }
+    public Collection<CategoryData> getCategories() {
+        return plugin.getMatchGateway() == null ? categories.values() : plugin.getMatchGateway().categories().values();
+    }
 }

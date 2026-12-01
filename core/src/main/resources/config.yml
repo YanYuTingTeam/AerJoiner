@@ -1,4 +1,9 @@
 update_delay: 60
+matchcore:
+  enabled: false
+  endpoint: "http://127.0.0.1:8080"
+  secret: "" # 可通过 SECURITY_SECRET 环境变量配置
+  proxy: "0"
 timeout: 500
 bungee_config_path: "../config.yml"
 teleport_check_interval: 1
