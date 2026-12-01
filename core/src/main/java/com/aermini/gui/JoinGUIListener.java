@@ -103,10 +103,6 @@ public class JoinGUIListener implements Listener {
                 JoinLogic.sendTitle(player, "failed.too_fast");
                 return;
             }
-            if (plugin.getTeleportLockManager().isTeleporting(player)) {
-                JoinLogic.sendTitle(player, "start");
-                return;
-            }
             JoinLogic.sendTitle(player, "start");
             plugin.requestPartyCheck(player, categoryName, arenaName);
         }
