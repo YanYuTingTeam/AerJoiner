@@ -55,17 +55,12 @@ public class JoinLogic {
             sendTitle(player, "failed.too_fast");
             return;
         }
-        if (plugin.getTeleportLockManager().isTeleporting(player)) {
-            sendTitle(player, "start");
-            return;
-        }
         sendTitle(player, "start");
         executeQuickJoin(plugin, player, categoryName, null);
     }
 
     public static void executeQuickJoin(AerJoiner plugin, Player player, String categoryName, String arenaName) {
-        if (!player.isOnline() || Bukkit.getPlayer(player.getUniqueId()) != player
-                || plugin.getTeleportLockManager().isTeleporting(player)) {
+        if (!player.isOnline() || Bukkit.getPlayer(player.getUniqueId()) != player) {
             return;
         }
         CategoryData category = plugin.getServerManager().getCategory(categoryName);

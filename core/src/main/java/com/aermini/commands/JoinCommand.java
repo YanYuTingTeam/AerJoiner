@@ -50,11 +50,6 @@ public class JoinCommand implements CommandExecutor {
             JoinLogic.sendTitle(player, "failed.too_fast");
             return true;
         }
-        // 传送锁
-        if (plugin.getTeleportLockManager().isTeleporting(player)) {
-            JoinLogic.sendTitle(player, "start");
-            return true;
-        }
         JoinLogic.sendTitle(player, "start");
         // 过AerParty查队伍人数
         plugin.requestPartyCheck(player, categoryName, null);

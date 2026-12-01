@@ -20,6 +20,7 @@ public class TeleportLockManager {
     }
 
     public void addTeleportLock(Player player, String categoryName) {
+        removeTeleportLock(player);
         activeTeleports.put(player.getUniqueId(), new TeleportLockState(categoryName));
     }
 
