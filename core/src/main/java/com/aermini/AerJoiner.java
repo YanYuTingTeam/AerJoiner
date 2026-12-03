@@ -23,6 +23,7 @@ public class AerJoiner extends JavaPlugin implements PluginMessageListener {
     private AerPartyManager aerPartyManager;
     private RedisManager redisManager;
     private JoinGUI joinGUI;
+    private MatchGateway matchGateway;
 
     @Override
     public void onEnable() {
@@ -39,7 +40,8 @@ public class AerJoiner extends JavaPlugin implements PluginMessageListener {
             getLogger().warning("未找到 papi");
         }
 
-        if (getConfig().getBoolean("redis.enabled", false)) {
+        if (getConfig().getBoolean("matchcore.enabled", false)) matchGateway = new MatchGateway(this);
+        if (matchGateway == null && getConfig().getBoolean("redis.enabled", false)) {
             try {
                 this.redisManager = new RedisManager(this);
             } catch (Exception e) {
@@ -69,6 +71,7 @@ public class AerJoiner extends JavaPlugin implements PluginMessageListener {
 
     @Override
     public void onDisable() {
+        if (matchGateway != null) matchGateway.close();
         if (aerPartyManager != null) aerPartyManager.cleanup();
         if (redisManager != null) redisManager.shutdown();
         this.getServer().getMessenger().unregisterOutgoingPluginChannel(this);
@@ -92,6 +95,7 @@ public class AerJoiner extends JavaPlugin implements PluginMessageListener {
     public TeleportLockManager getTeleportLockManager() { return teleportLockManager; }
     public AerPartyManager getAerPartyManager() { return aerPartyManager; }
     public RedisManager getRedisManager() { return redisManager; }
+    public MatchGateway getMatchGateway() { return matchGateway; }
 
     public JoinGUI getJoinGUI() {
         return joinGUI;

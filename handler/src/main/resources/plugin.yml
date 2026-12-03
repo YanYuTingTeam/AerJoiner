@@ -1,0 +1,5 @@
+name: MatchHandler
+main: com.aermini.handler.MatchHandler
+version: 17.0.0
+author: AerMini
+softdepend: [BedwarsRel]

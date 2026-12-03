@@ -14,7 +14,7 @@ public class JoinCommand implements CommandExecutor {
 
     public JoinCommand(AerJoiner plugin) {
         this.plugin = plugin;
-        this.joinGUI = new JoinGUI(plugin);
+        this.joinGUI = plugin.getJoinGUI();
     }
 
     @Override
@@ -40,8 +40,8 @@ public class JoinCommand implements CommandExecutor {
         }
 
         String categoryName = args.length > 0 ? args[0] : "core";
-        if (plugin.getServerManager().getCategory(categoryName) == null
-                || plugin.getServerManager().getServersInCategory(categoryName).isEmpty()) {
+        if (plugin.getMatchGateway() == null && (plugin.getServerManager().getCategory(categoryName) == null
+                || plugin.getServerManager().getServersInCategory(categoryName).isEmpty())) {
             JoinLogic.sendTitle(player, "failed.no_room");
             return true;
         }

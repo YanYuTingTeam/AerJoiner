@@ -115,12 +115,12 @@ public class JoinGUI {
     // ==================== 物品创建 ====================
 
     private ItemStack createCategoryItem(CategoryData category) {
-        boolean isRedis = "redis".equals(category.getMethod());
+        boolean isRedis = category.hasRoomStates();
         ItemStack item = new ItemStack(isRedis ? Material.DIAMOND : Material.IRON_INGOT);
         ItemMeta meta = item.getItemMeta();
         meta.setDisplayName("§b" + category.getDisplayName());
         List<String> lore = new ArrayList<>();
-        lore.add("§7类型: " + (isRedis ? "§dRedis" : "§fMOTD"));
+        lore.add("§7类型: " + (isRedis ? "§d" + category.getMethod() : "§fMOTD"));
         lore.add("§7房间数: §a" + category.getServerNames().size());
         lore.add("");
         lore.add("§e点击选择此分类");
@@ -130,7 +130,7 @@ public class JoinGUI {
     }
 
     private ItemStack createRoomItem(ServerData server, CategoryData category, int arenaCount) {
-        boolean isRedis = "redis".equals(category.getMethod());
+        boolean isRedis = category.hasRoomStates();
         boolean joinable = isRedis
                 ? category.getJoinableStates().contains(server.getState())
                 : server.getPlayerCount() >= 0;
