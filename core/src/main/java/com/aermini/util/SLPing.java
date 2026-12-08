@@ -11,9 +11,36 @@ import java.net.Socket;
 
 public class SLPing {
 
+    // Closing the socket also bounds a peer trickling bytes just before each read timeout.
+    private static final java.util.concurrent.ScheduledThreadPoolExecutor deadlines = deadlineExecutor();
+    private static java.util.concurrent.ScheduledThreadPoolExecutor deadlineExecutor() {
+        java.util.concurrent.ScheduledThreadPoolExecutor pool = new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
+            Thread thread = new Thread(r, "AerJoiner-SLP-deadline");
+            thread.setDaemon(true);
+            return thread;
+        });
+        pool.setRemoveOnCancelPolicy(true);
+        pool.setKeepAliveTime(1, java.util.concurrent.TimeUnit.SECONDS);
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
+    }
+
     public static Response ping(String host, int port, int timeoutMs) {
+        return ping(host, port, timeoutMs, 0L);
+    }
+
+    /** latestStartNanos is the local monotonic deadline for a coordinated probe, or zero for a direct probe. */
+    public static Response ping(String host, int port, int timeoutMs, long latestStartNanos) {
+        timeoutMs = Math.max(1, timeoutMs);
+        java.util.concurrent.ScheduledFuture<?> deadline = null;
         try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(host, port), timeoutMs);
+            deadline = deadlines.schedule(() -> {
+                try { socket.close(); } catch (IOException ignored) { }
+            }, timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+            InetSocketAddress target = new InetSocketAddress(host, port);
+            // Resolution may have stalled after this worker acquired the lease.
+            if (latestStartNanos != 0L && System.nanoTime() - latestStartNanos >= 0) return null;
+            socket.connect(target, timeoutMs);
             socket.setSoTimeout(timeoutMs);
 
             DataOutputStream out = new DataOutputStream(socket.getOutputStream());
@@ -36,6 +63,7 @@ public class SLPing {
             readVarInt(in);
             readVarInt(in);
             int jsonLen = readVarInt(in);
+            if (jsonLen <= 0 || jsonLen > 1048576) return null;
             byte[] jsonBytes = new byte[jsonLen];
             in.readFully(jsonBytes);
 
@@ -56,6 +84,8 @@ public class SLPing {
             return new Response(online, max, versionName, protocol, motdClean, favicon, jsonStr);
         } catch (Exception e) {
             return null;
+        } finally {
+            if (deadline != null) deadline.cancel(false);
         }
     }
 

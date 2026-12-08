@@ -29,6 +29,7 @@ public class AerJoinerListener implements Listener {
     }
 
     private void cleanupPlayerState(Player player) {
+        plugin.getAerPartyManager().clear(player);
         JoinLogic.clearPrepare(player, plugin);
         if (plugin.getTeleportLockManager().isTeleporting(player)) {
             plugin.getTeleportLockManager().removeTeleportLock(player);

@@ -5,7 +5,7 @@ teleport_check_interval: 1
 teleport_max_retries: 3
 teleport_max_servers: 3
 start:
-  title: "§a匹配成功|§e开始加入...|10|30|10"
+  title: "§a正在匹配|§e开始加入...|10|30|10"
 success:
   title: "§a匹配成功|§e开始加入...|10|30|10"
 failed:
@@ -13,6 +13,8 @@ failed:
     title: "§4匹配失败|§e没有可用房间|10|30|10"
   too_fast:
     title: "§4匹配失败|§e请勿点击过快|10|30|10"
+  party:
+    title: "§4匹配失败|§e请重新尝试匹配|10|30|10"
   no_group:
     title: "§4匹配失败|§e剩余可用房间为0|10|30|10"
 max_request: 1
@@ -29,3 +31,24 @@ redis:
     min-idle: 1
   ip-map:
     "192.168.2.91": "localhost"
+
+# 组队服开启；没有安装 AerParty 的纯单人代理显式设为 false。
+party:
+  enabled: true
+
+coordination:
+  # 同一 Bungee 群组的所有大厅使用相同值、Redis 和子服地址。独立群组设置不同值。
+  cluster: default
+  # 多个代理对同一物理子服使用不同地址，或 localhost 指向不同机器时，请显式配置。
+  # endpoint-ids:
+  #   bw44-1: node-92-bw44-1
+  # 实际租约至少比更新窗口和 timeout 中较长的一项多 1 秒。
+  probe-lease-ms: 3000
+  # 失败重试间隔取此值与更新窗口的较大值。
+  probe-failure-ms: 1500
+  seat-ttl-ms: 30000
+  # 可选：独立的 AerJoiner Redis。默认复用上方连接，仅写 aerjoiner:* 协调键。
+  # redis:
+  #   host: 127.0.0.1
+  #   port: 6379
+  #   password: ""

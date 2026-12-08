@@ -3,7 +3,6 @@ package com.aermini.gui;
 import com.aermini.AerJoiner;
 import com.aermini.managers.CategoryData;
 import com.aermini.managers.JoinLogic;
-import com.aermini.managers.ServerData;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -86,13 +85,14 @@ public class JoinGUIListener implements Listener {
             joinGUI.openRoomGUI(player, categoryName);
         } else {
             String arenaName = stripColor(displayName);
-            String categoryName = findCategoryByRoomDisplayName(displayName);
+            String categoryName = state == null ? null : state.categoryName;
             if (categoryName == null) return;
 
             CategoryData category = plugin.getServerManager().getCategory(categoryName);
             if (category != null) {
-                ServerData server = findServerByDisplayName(category, displayName);
-                if (server != null && !isJoinable(server, category) && !player.hasPermission("aerjoiner.bypass")) {
+                boolean available = plugin.getServerManager().getServersInCategory(categoryName).stream()
+                        .anyMatch(room -> room.getDisplayName().equals(arenaName) && JoinLogic.joinable(room, category, 1));
+                if (!available && !player.hasPermission("aerjoiner.bypass")) {
                     JoinLogic.sendTitle(player, "failed.no_room");
                     return;
                 }
@@ -114,45 +114,6 @@ public class JoinGUIListener implements Listener {
             if (category.getDisplayName().equals(clean)) return category.getName();
         }
         return null;
-    }
-
-    private String findCategoryByRoomDisplayName(String roomDisplayName) {
-        String clean = stripColor(roomDisplayName);
-        for (CategoryData category : plugin.getServerManager().getCategories()) {
-            if ("redis".equals(category.getMethod())) {
-                for (ServerData server : category.getCategoryServers().values()) {
-                    if (server.getDisplayName().equals(clean)) return category.getName();
-                }
-            } else {
-                for (String serverName : category.getServerNames()) {
-                    ServerData server = plugin.getServerManager().getServer(serverName);
-                    if (server != null && server.getDisplayName().equals(clean)) return category.getName();
-                }
-            }
-        }
-        return null;
-    }
-
-    private ServerData findServerByDisplayName(CategoryData category, String roomDisplayName) {
-        String clean = stripColor(roomDisplayName);
-        if ("redis".equals(category.getMethod())) {
-            for (ServerData server : category.getCategoryServers().values()) {
-                if (server.getDisplayName().equals(clean)) return server;
-            }
-        } else {
-            for (String serverName : category.getServerNames()) {
-                ServerData server = plugin.getServerManager().getServer(serverName);
-                if (server != null && server.getDisplayName().equals(clean)) return server;
-            }
-        }
-        return null;
-    }
-
-    private boolean isJoinable(ServerData server, CategoryData category) {
-        if ("redis".equals(category.getMethod())) {
-            return category.getJoinableStates().contains(server.getState());
-        }
-        return server.getPlayerCount() >= 0;
     }
 
     private String stripColor(String text) {

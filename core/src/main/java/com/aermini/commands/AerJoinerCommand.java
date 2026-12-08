@@ -12,9 +12,6 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
 import java.util.Collection;
-import java.util.Map;
-import java.util.Set;
-import java.util.regex.Pattern;
 
 public class AerJoinerCommand implements CommandExecutor {
     private final AerJoiner plugin;
@@ -85,7 +82,7 @@ public class AerJoinerCommand implements CommandExecutor {
                 String status;
                 if ("redis".equals(category.getMethod())) {
                     String state = server.getState();
-                    boolean joinable = category.getJoinableStates().contains(state);
+                    boolean joinable = JoinLogic.joinable(server, category, 1);
                     status = (joinable ? "§a" : "§c") + state + "§7(" + server.getPlayerCount() + "/" + server.getMaxPlayers() + ")";
                     sender.sendMessage("§f- §b" + server.getDisplayName() + " " + status + " §f| " + (joinable ? "§a可加入" : "§c不可加入"));
                 } else {
@@ -94,22 +91,11 @@ public class AerJoinerCommand implements CommandExecutor {
                     } else {
                         status = "§a在线§7(" + server.getPlayerCount() + ")";
                     }
-                    boolean isJoinable = isMotdServerJoinable(server.getName(), server.getMotd(), category.getPrefixJoinablePatterns());
+                    boolean isJoinable = JoinLogic.joinable(server, category, 1);
                     sender.sendMessage("§f- §b" + server.getDisplayName() + " " + status + " §f| " + (isJoinable ? "§a可加入" : "§c不可加入"));
                 }
             }
         }
-    }
-
-    private boolean isMotdServerJoinable(String serverName, String motd, Map<String, Set<Pattern>> prefixPatterns) {
-        for (String prefix : prefixPatterns.keySet()) {
-            if (serverName.startsWith(prefix)) {
-                for (Pattern pattern : prefixPatterns.get(prefix)) {
-                    if (pattern.matcher(motd).find()) return true;
-                }
-            }
-        }
-        return false;
     }
 
     private void handleGetMotd(CommandSender sender, String[] args) {

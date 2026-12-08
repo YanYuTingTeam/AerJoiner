@@ -2,6 +2,7 @@ package com.aermini.gui;
 
 import com.aermini.AerJoiner;
 import com.aermini.managers.CategoryData;
+import com.aermini.managers.JoinLogic;
 import com.aermini.managers.ServerData;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -68,7 +69,7 @@ public class JoinGUI {
         page = clamp(page, 0, maxPage);
 
         Inventory inv = Bukkit.createInventory(null, INVENTORY_SIZE, ROOM_INV_TITLE_PREFIX + category.getDisplayName());
-        fillItems(inv, servers, page, s -> createRoomItem(s, category, arenaCounts.getOrDefault(s.getArenaName(), 1)));
+        fillItems(inv, servers, page, s -> createRoomItem(s, category, "redis".equals(category.getMethod()) ? arenaCounts.getOrDefault(s.getArenaName(), 1) : 1));
         addNavigation(inv, page, maxPage);
         pageState.put(player.getUniqueId(), new PageState(page, maxPage, categoryName));
         player.openInventory(inv);
@@ -131,9 +132,7 @@ public class JoinGUI {
 
     private ItemStack createRoomItem(ServerData server, CategoryData category, int arenaCount) {
         boolean isRedis = "redis".equals(category.getMethod());
-        boolean joinable = isRedis
-                ? category.getJoinableStates().contains(server.getState())
-                : server.getPlayerCount() >= 0;
+        boolean joinable = JoinLogic.joinable(server, category, 1);
 
         ItemStack item = new ItemStack(joinable ? Material.MAP : Material.PAPER);
         if (arenaCount > 1) item.setAmount(arenaCount);
@@ -146,7 +145,7 @@ public class JoinGUI {
             lore.add("§7状态: " + (joinable ? "§a" : "§c") + server.getState());
             lore.add("§7人数: §a" + server.getPlayerCount() + "§7/§c" + server.getMaxPlayers());
         } else {
-            lore.add("§7状态: " + (joinable ? "§a在线 §7(" + server.getPlayerCount() + "人)" : "§c离线"));
+            lore.add("§7状态: " + (joinable ? "§a在线 §7(" + server.getPlayerCount() + "人)" : server.getPlayerCount() >= 0 ? "§e不可加入" : "§c离线"));
         }
         if (arenaCount > 1) {
             lore.add("§7相同地图: §e" + arenaCount + " 个房间");

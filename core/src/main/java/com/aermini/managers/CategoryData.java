@@ -3,7 +3,7 @@ package com.aermini.managers;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Collections;
 import java.util.regex.Pattern;
 
 public class CategoryData {
@@ -20,7 +20,8 @@ public class CategoryData {
     private final Set<Pattern> joinablePatterns;
     private final Set<Pattern> spectatablePatterns;
     private final Map<String, Set<Pattern>> prefixJoinablePatterns;
-    private final Map<String, ServerData> categoryServers = new ConcurrentHashMap<>();
+    private volatile Map<String, ServerData> categoryServers = Collections.emptyMap();
+    void replaceGames(Map<String, ServerData> snapshot) { categoryServers = Collections.unmodifiableMap(snapshot); }
 
     public CategoryData(String name, String displayName, String method,
                         List<String> redisModes, Set<String> joinableStates,
@@ -52,7 +53,7 @@ public class CategoryData {
     public String getRedisKeyPrefix() { return redisKeyPrefix; }
     public List<Pattern> getServerFilter() { return serverFilter; }
     public List<Pattern> getArenaExclude() { return arenaExclude; }
-    public Set<String> getServerNames() { return serverNames; }
+    public Set<String> getServerNames() { return "redis".equals(method) ? categoryServers.keySet() : serverNames; }
     public Set<Pattern> getJoinablePatterns() { return joinablePatterns; }
     public Set<Pattern> getSpectatablePatterns() { return spectatablePatterns; }
     public Map<String, Set<Pattern>> getPrefixJoinablePatterns() { return prefixJoinablePatterns; }

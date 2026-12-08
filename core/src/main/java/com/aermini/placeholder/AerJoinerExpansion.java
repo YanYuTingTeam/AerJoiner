@@ -2,14 +2,12 @@ package com.aermini.placeholder;
 
 import com.aermini.AerJoiner;
 import com.aermini.managers.CategoryData;
+import com.aermini.managers.JoinLogic;
 import com.aermini.managers.ServerData;
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
 import org.bukkit.entity.Player;
 
 import java.util.Collection;
-import java.util.Map;
-import java.util.Set;
-import java.util.regex.Pattern;
 
 public class AerJoinerExpansion extends PlaceholderExpansion {
 
@@ -54,7 +52,7 @@ public class AerJoinerExpansion extends PlaceholderExpansion {
             if (servers == null || servers.isEmpty()) return "0";
 
             switch (actualType) {
-                case "o": return String.valueOf(servers.stream().mapToInt(ServerData::getPlayerCount).sum());
+                case "o": return String.valueOf(servers.stream().mapToInt(room -> Math.max(0, room.getPlayerCount())).sum());
                 case "ar": return String.valueOf(servers.size());
                 default: return null;
             }
@@ -65,49 +63,14 @@ public class AerJoinerExpansion extends PlaceholderExpansion {
         servers = plugin.getServerManager().getServersInCategory(name);
         if (servers == null || servers.isEmpty()) return "0";
 
-        if ("redis".equals(category.getMethod())) {
-            return handleRedisPlaceholder(actualType, servers, category.getJoinableStates());
-        } else {
-            return handleMotdPlaceholder(actualType, servers, category.getPrefixJoinablePatterns());
-        }
-    }
-
-    private String handleRedisPlaceholder(String actualType, Collection<ServerData> servers, Set<String> joinableStates) {
         switch (actualType) {
-            case "o": return String.valueOf(servers.stream().mapToInt(ServerData::getPlayerCount).sum());
-            case "r": return String.valueOf(servers.stream().filter(s -> joinableStates.contains(s.getState())).count());
+            case "o": return String.valueOf(servers.stream().mapToInt(s -> Math.max(0, s.getPlayerCount())).sum());
+            case "r": return String.valueOf(servers.stream().filter(s -> JoinLogic.joinable(s, category, 1)).count());
             case "ar": return String.valueOf(servers.size());
-            case "sr": return String.valueOf(servers.stream().filter(s -> !joinableStates.contains(s.getState())).count());
-            case "m": return String.valueOf(servers.stream().mapToInt(ServerData::getMaxPlayers).sum());
+            case "sr": return String.valueOf(servers.stream().filter(s -> !JoinLogic.joinable(s, category, 1)).count());
+            case "m": return "redis".equals(category.getMethod())
+                    ? String.valueOf(servers.stream().mapToInt(ServerData::getMaxPlayers).sum()) : null;
             default: return null;
         }
-    }
-
-    private String handleMotdPlaceholder(String actualType, Collection<ServerData> servers,
-                                           Map<String, Set<Pattern>> joinablePatterns) {
-        switch (actualType) {
-            case "o": return String.valueOf(servers.stream().mapToInt(ServerData::getPlayerCount).sum());
-            case "r":
-                return String.valueOf(servers.stream()
-                        .filter(server -> isMotdServerJoinable(server.getName(), server.getMotd(), joinablePatterns))
-                        .count());
-            case "ar": return String.valueOf(servers.size());
-            case "sr":
-                return String.valueOf(servers.stream()
-                        .filter(server -> !isMotdServerJoinable(server.getName(), server.getMotd(), joinablePatterns))
-                        .count());
-            default: return null;
-        }
-    }
-
-    private boolean isMotdServerJoinable(String serverName, String motd, Map<String, Set<Pattern>> prefixPatterns) {
-        for (String prefix : prefixPatterns.keySet()) {
-            if (serverName.startsWith(prefix)) {
-                for (Pattern pattern : prefixPatterns.get(prefix)) {
-                    if (pattern.matcher(motd).find()) return true;
-                }
-            }
-        }
-        return false;
     }
 }

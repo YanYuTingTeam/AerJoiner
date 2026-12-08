@@ -1,7 +1,6 @@
 package com.aermini.managers;
 
 import com.aermini.AerJoiner;
-import com.aermini.util.SLPing;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -12,6 +11,7 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -233,7 +233,9 @@ public class ServerManager {
             String ip = bungeeServers.get(serverName);
             if (ip != null) {
                 try {
-                    servers.put(serverName, new ServerData(serverName, serverName, ip));
+                    ServerData room = new ServerData(serverName, serverName, ip);
+                    room.setProbeId(plugin.getConfig().getString("coordination.endpoint-ids." + serverName));
+                    servers.put(serverName, room);
                 } catch (Exception e) {
                     plugin.getLogger().warning("为 " + serverName + " 创建数据时发生错误 -> " + e.getMessage());
                 }
@@ -300,35 +302,29 @@ public class ServerManager {
 
     // ==================== 定时更新 ====================
 
-    private boolean isUpdating = false;
-    public void updateAllServers() {
-        if (isUpdating) return;
-        isUpdating = true;
+    private final AtomicBoolean updating = new AtomicBoolean();
+    private volatile long lastProbeWarning;
+    public void refreshProbes() {
+        if (!updating.compareAndSet(false, true)) return;
         try {
-            for (ServerData server : servers.values()) {
-                if (server.getState().isEmpty()) {
-                    updateServerStatusByPing(server);
+            if (plugin.getRedisManager() != null) {
+                try {
+                    plugin.getRedisManager().coordination().refreshProbes(servers.values(), plugin.getConfig());
+                } catch (RuntimeException e) {
+                    for (ServerData server : servers.values()) server.setProbe(ProbeSample.OFFLINE);
+                    long now = System.currentTimeMillis();
+                    if (now - lastProbeWarning >= 10000) {
+                        lastProbeWarning = now;
+                        plugin.getLogger().warning("共享 SLP 探测暂停: " + e.getMessage());
+                    }
+                }
+            } else if (!plugin.getConfig().getBoolean("redis.enabled", false)) {
+                for (ServerData server : servers.values()) {
+                    server.setProbe(Coordination.probe(server, plugin.getConfig().getInt("timeout", 500)));
                 }
             }
-            updateRedisGroups();
         } finally {
-            isUpdating = false;
-        }
-    }
-
-    private void updateServerStatusByPing(ServerData server) {
-        String[] ipParts = server.getIp().split(":");
-        String hostname = ipParts[0];
-        int port = ipParts.length > 1 ? Integer.parseInt(ipParts[1]) : 25565;
-        SLPing.Response response = SLPing.ping(hostname, port, plugin.getConfig().getInt("timeout", 500));
-        if (response != null) {
-            server.setPlayerCount(response.online);
-            server.setMaxPlayers(response.max);
-            server.setMotd(response.motdClean);
-        } else {
-            server.setPlayerCount(0);
-            server.setMaxPlayers(0);
-            server.setMotd("");
+            updating.set(false);
         }
     }
 
@@ -336,6 +332,12 @@ public class ServerManager {
      * 定时 SCAN Redis 刷新房间数据
      * Redis 模式的房间从 Redis key 中发现（不依赖 BungeeCord 配置）
      */
+    private final AtomicBoolean scanning = new AtomicBoolean();
+    public void refreshGames() {
+        if (!scanning.compareAndSet(false, true)) return;
+        try { updateRedisGroups(); } finally { scanning.set(false); }
+    }
+
     private void updateRedisGroups() {
         RedisManager redisManager = plugin.getRedisManager();
         if (redisManager == null) return;
@@ -343,22 +345,16 @@ public class ServerManager {
         for (CategoryData category : categories.values()) {
             if (!"redis".equals(category.getMethod())) continue;
 
-            Set<String> currentNames = new HashSet<>();
             List<ServerData> games = redisManager.scanGames(
                     category.getRedisKeyPrefix(), category.getRedisModes(),
                     category.getServerFilter(), category.getArenaExclude()
             );
 
-            Map<String, ServerData> categoryServers = category.getCategoryServers();
-            categoryServers.clear();
-
+            Map<String, ServerData> snapshot = new LinkedHashMap<>();
             for (ServerData game : games) {
-                currentNames.add(game.getArenaName());
-                categoryServers.put(game.getArenaName(), game);
+                snapshot.put(game.getRedisMode() + ":" + game.getServerAddress() + ":" + game.getArenaName(), game);
             }
-
-            category.getServerNames().clear();
-            category.getServerNames().addAll(currentNames);
+            category.replaceGames(snapshot);
         }
     }
 
@@ -366,7 +362,10 @@ public class ServerManager {
 
     public CategoryData findCategoryForServer(String serverName) {
         for (CategoryData category : categories.values()) {
-            if (category.getServerNames().contains(serverName)) return category;
+            if (category.getServerNames().contains(serverName) || ("redis".equals(category.getMethod()) &&
+                    category.getCategoryServers().values().stream().anyMatch(room -> room.getArenaName().equals(serverName)))) {
+                return category;
+            }
         }
         return null;
     }
@@ -379,10 +378,7 @@ public class ServerManager {
         CategoryData category = getCategory(categoryName);
         if (category == null) return Collections.emptyList();
         if ("redis".equals(category.getMethod())) {
-            return category.getServerNames().stream()
-                    .map(name -> category.getCategoryServers().get(name))
-                    .filter(Objects::nonNull)
-                    .collect(Collectors.toList());
+            return category.getCategoryServers().values();
         }
         return category.getServerNames().stream()
                 .map(this::getServer)

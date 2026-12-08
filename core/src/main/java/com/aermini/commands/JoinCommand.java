@@ -14,7 +14,7 @@ public class JoinCommand implements CommandExecutor {
 
     public JoinCommand(AerJoiner plugin) {
         this.plugin = plugin;
-        this.joinGUI = new JoinGUI(plugin);
+        this.joinGUI = plugin.getJoinGUI();
     }
 
     @Override

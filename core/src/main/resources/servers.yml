@@ -31,7 +31,9 @@
 #
 # ======= Redis 模式说明 =======
 # AerJoiner 定时 SCAN Redis 中匹配 key-prefix 的房间，根据 playerCount/maxPlayers/state 筛选可加入的房间
-# bedwars:match 使用直登确认, 收到 BedwarsRel 回执后才转服, 需同时升级目标端插件
+# bedwars:match 仅用于 WAITING 房的参赛匹配。使用此分组时去掉覆盖相同子服的 MOTD 前缀。
+# 升级顺序为目标 BedwarsRel、代理 AerParty、各大厅 AerJoiner。只在纯单人代理上关闭 party.enabled。
+# MOTD 分组共享 SLP 探测与名额预留，请确认 Ping 返回的 max 是参赛容量。
 # 其他频道继续使用旧四段消息; BungeeCord 服务器名由配置中的地址解析
 
 group:

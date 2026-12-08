@@ -59,10 +59,10 @@ public class AerJoiner extends JavaPlugin implements PluginMessageListener {
         Objects.requireNonNull(getCommand("join")).setExecutor(new JoinCommand(this));
         Objects.requireNonNull(getCommand("join")).setTabCompleter(new JoinTabCompleter(this));
 
-        Bukkit.getScheduler().runTaskTimerAsynchronously(
-                this, serverManager::updateAllServers, 0,
-                getConfig().getLong("update_delay", 200)
-        );
+        long interval = Math.max(1, getConfig().getLong("update_delay", 60));
+        Bukkit.getScheduler().runTaskTimerAsynchronously(this, serverManager::refreshGames, 0L, interval);
+        long poll = getConfig().getBoolean("redis.enabled", false) ? Math.max(1, Math.min(20, interval / 4)) : interval;
+        Bukkit.getScheduler().runTaskTimerAsynchronously(this, serverManager::refreshProbes, 0L, poll);
 
         getLogger().info("AerJoiner 已启用");
     }
