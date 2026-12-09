@@ -15,8 +15,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.Set;
-import java.util.stream.Collectors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
@@ -93,11 +91,12 @@ public class RedisManager {
         }
     }
 
-    public void prepareJoin(String playerName, String mode, String arenaName,
-                            String serverAddress, UUID requestId, UUID ticket, Set<UUID> members, Consumer<String> callback) {
+    public void prepareJoin(UUID playerId, String mode, String arenaName,
+                            String serverAddress, UUID requestId, UUID ticket, Consumer<String> callback) {
         String key = PREPARE_CHANNEL + ":" + requestId;
-        String message = playerName + "," + mode + "," + arenaName + "," + serverAddress + "," + requestId
-                + "," + ticket + "," + members.stream().map(UUID::toString).collect(Collectors.joining(";"));
+        // The existing BedwarsRel prepare format ends with the UUIDs to reserve. Only the sender has a seat.
+        String message = playerId + "," + mode + "," + arenaName + "," + serverAddress + "," + requestId
+                + "," + ticket + "," + playerId;
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PREPARE_TIMEOUT_MS);
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             long ttl = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());

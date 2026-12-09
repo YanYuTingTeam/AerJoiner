@@ -55,7 +55,7 @@ public class JoinLogic {
         plugin.requestPartyCheck(player, categoryName, arenaName);
     }
 
-    static void start(AerJoiner plugin, Player player, String categoryName, String arenaName, AerPartyManager.Roster roster) {
+    static void start(AerJoiner plugin, Player player, String categoryName, String arenaName) {
         if (!player.isOnline() || Bukkit.getPlayer(player.getUniqueId()) != player) return;
         CategoryData group = plugin.getServerManager().getCategory(categoryName);
         if (group == null) { sendTitle(player, "failed.no_group"); return; }
@@ -65,7 +65,7 @@ public class JoinLogic {
                         !arenaName.equals(room.getArenaName()) && !arenaName.equals(room.getName()))
                 .thenComparing(Comparator.comparingInt(ServerData::getPlayerCount).reversed()));
         plugin.getTeleportLockManager().addTeleportLock(player, categoryName);
-        new Match(plugin, player, group, rooms.iterator(), roster).next();
+        new Match(plugin, player, group, rooms.iterator()).next();
     }
 
     private static final class Match {
@@ -73,7 +73,7 @@ public class JoinLogic {
         final Player player;
         final CategoryData group;
         final Iterator<ServerData> rooms;
-        final AerPartyManager.Roster roster;
+        final UUID playerId;
         final TeleportLockManager.TeleportLockState lock;
         final RedisManager redis;
         final int maxTries, maxServers, retrySeconds;
@@ -81,12 +81,12 @@ public class JoinLogic {
         final boolean direct;
         int attempted;
 
-        Match(AerJoiner plugin, Player player, CategoryData group, Iterator<ServerData> rooms, AerPartyManager.Roster roster) {
+        Match(AerJoiner plugin, Player player, CategoryData group, Iterator<ServerData> rooms) {
             this.plugin = plugin;
             this.player = player;
             this.group = group;
             this.rooms = rooms;
-            this.roster = roster;
+            this.playerId = player.getUniqueId();
             this.lock = plugin.getTeleportLockManager().getTeleportState(player);
             this.redis = plugin.getRedisManager();
             this.direct = "redis".equals(group.getMethod()) && "bedwars:match".equals(group.getRedisChannel());
@@ -116,9 +116,8 @@ public class JoinLogic {
                 String target = "redis".equals(group.getMethod())
                         ? plugin.getServerManager().resolveBungeeServerName(room.getServerAddress()) : room.getName();
                 if (target == null) continue;
-                Set<UUID> members = roster.forTarget(target, player.getUniqueId());
-                if (!joinable(room, group, members.size())) continue;
-                new Attempt(room, target, members).reserve();
+                if (!joinable(room, group, 1)) continue;
+                new Attempt(room, target).reserve();
                 return;
             }
             finish(false);
@@ -132,28 +131,26 @@ public class JoinLogic {
         final class Attempt {
             final ServerData room;
             final String target;
-            final Set<UUID> members;
             final UUID ticket = UUID.randomUUID();
             int tries;
             boolean sentConnect;
             boolean first = true;
             long deadline;
-            Attempt(ServerData room, String target, Set<UUID> members) {
+            Attempt(ServerData room, String target) {
                 this.room = room;
                 this.target = target;
-                this.members = members;
             }
 
             void reserve() {
                 long started = System.nanoTime();
                 if (redis == null) {
-                    boolean granted = localSeats.reserve(room.getProbeId(), room.getProbe(), ticket, members, ttl);
+                    boolean granted = localSeats.reserve(room.getProbeId(), room.getProbe(), ticket, playerId, ttl);
                     afterReserve(granted, started);
                     return;
                 }
                 Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
                     boolean granted;
-                    try { granted = redis.coordination().reserve(group, room, ticket, members, ttl); }
+                    try { granted = redis.coordination().reserve(group, room, ticket, playerId, ttl); }
                     catch (RuntimeException e) {
                         plugin.getLogger().fine("房间预留失败: " + e.getMessage());
                         if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, () -> { if (current()) finish(false); });
@@ -175,8 +172,8 @@ public class JoinLogic {
                 if (direct) {
                     UUID request = UUID.randomUUID();
                     player.setMetadata(PREPARE_METADATA, new FixedMetadataValue(plugin, request.toString()));
-                    redis.prepareJoin(player.getUniqueId().toString(), room.getRedisMode(), room.getArenaName(),
-                            room.getServerAddress(), request, ticket, members, reply -> {
+                    redis.prepareJoin(playerId, room.getRedisMode(), room.getArenaName(),
+                            room.getServerAddress(), request, ticket, reply -> {
                                 if (!current()) return;
                                 player.removeMetadata(PREPARE_METADATA, plugin);
                                 if ("full".equals(reply) || "unavailable".equals(reply)) {
@@ -186,7 +183,6 @@ public class JoinLogic {
                                     }
                                     next();
                                 } else if ("seated".equals(reply)) {
-                                    if (roster.check != null) plugin.getAerPartyManager().connect(player, target, roster.check, ticket, true);
                                     finish(true);
                                 } else {
                                     if ("reserved".equals(reply) && System.nanoTime() - deadline < 0) connect();
@@ -208,8 +204,7 @@ public class JoinLogic {
             }
 
             void connect() {
-                if (roster.check == null) sendToServer(player, target);
-                else plugin.getAerPartyManager().connect(player, target, roster.check, ticket, direct);
+                sendToServer(player, target);
                 if (!sentConnect) sendTitle(player, "success");
                 sentConnect = true;
             }
@@ -221,7 +216,7 @@ public class JoinLogic {
             void release() {
                 if (redis == null) { localSeats.release(room.getProbeId(), ticket); return; }
                 Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
-                    try { redis.coordination().release(group, room, ticket, members); }
+                    try { redis.coordination().release(group, room, ticket, playerId); }
                     catch (RuntimeException e) { plugin.getLogger().fine("预留将按 TTL 释放: " + e.getMessage()); }
                 });
             }

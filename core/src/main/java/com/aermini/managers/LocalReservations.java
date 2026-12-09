@@ -12,19 +12,18 @@ final class LocalReservations {
         Seat(UUID ticket, long expires) { this.ticket = ticket; this.expires = expires; }
     }
 
-    boolean reserve(String room, ProbeSample sample, UUID ticket, Set<UUID> members, long ttl) {
+    boolean reserve(String room, ProbeSample sample, UUID ticket, UUID playerId, long ttl) {
         long now = System.nanoTime();
         Map<UUID, Seat> seats = rooms.computeIfAbsent(room, k -> new HashMap<>());
         seats.values().removeIf(seat -> now - seat.expires >= 0);
-        int added = 0;
-        for (UUID id : members) {
-            Seat seat = seats.get(id);
-            if (seat == null) added++;
-            else if (!seat.ticket.equals(ticket)) return false;
+        Seat existing = seats.get(playerId);
+        if (sample.online < 0) return false;
+        if (existing != null) {
+            if (!existing.ticket.equals(ticket)) return false;
+        } else if ((long) sample.online + seats.size() >= sample.maximum) {
+            return false;
         }
-        if (sample.online < 0 || (added > 0 && (long) sample.online + seats.size() + added > sample.maximum)) return false;
-        Seat hold = new Seat(ticket, now + TimeUnit.MILLISECONDS.toNanos(ttl));
-        for (UUID id : members) seats.put(id, hold);
+        seats.put(playerId, new Seat(ticket, now + TimeUnit.MILLISECONDS.toNanos(ttl)));
         return true;
     }
 

@@ -79,7 +79,7 @@ public class AerJoiner extends JavaPlugin implements PluginMessageListener {
     @Override
     public void onPluginMessageReceived(String channel, Player player, byte[] message) {
         if (channel.equals("aerparty:main")) {
-            aerPartyManager.handleResponse(message);
+            aerPartyManager.handleResponse(player, message);
         }
     }
 

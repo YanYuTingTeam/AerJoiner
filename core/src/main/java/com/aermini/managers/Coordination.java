@@ -111,7 +111,7 @@ final class Coordination {
         }
     }
 
-    boolean reserve(CategoryData group, ServerData room, UUID ticket, Set<UUID> members, long ttl) {
+    boolean reserve(CategoryData group, ServerData room, UUID ticket, UUID playerId, long ttl) {
         String key = roomKey(group, room);
         String source, guard, readKey;
         int online, max;
@@ -139,17 +139,13 @@ final class Coordination {
                 readKey = key;
             }
         }
-        List<String> args = new ArrayList<>(Arrays.asList(ticket.toString(), String.valueOf(ttl), source, guard,
-                String.valueOf(online), String.valueOf(max)));
-        for (UUID member : members) args.add(member.toString());
+        List<String> args = Arrays.asList(ticket.toString(), String.valueOf(ttl), source, guard,
+                String.valueOf(online), String.valueOf(max), playerId.toString());
         return Long.valueOf(1).equals(redis.eval(RESERVE, Arrays.asList(key, key + ":owners", readKey), args));
     }
 
-    void release(CategoryData group, ServerData room, UUID ticket, Set<UUID> members) {
+    void release(CategoryData group, ServerData room, UUID ticket, UUID playerId) {
         String key = roomKey(group, room);
-        List<String> args = new ArrayList<>();
-        args.add(ticket.toString());
-        for (UUID member : members) args.add(member.toString());
-        redis.eval(RELEASE, Arrays.asList(key, key + ":owners"), args);
+        redis.eval(RELEASE, Arrays.asList(key, key + ":owners"), Arrays.asList(ticket.toString(), playerId.toString()));
     }
 }
