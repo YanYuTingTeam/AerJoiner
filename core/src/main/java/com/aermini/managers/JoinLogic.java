@@ -22,6 +22,25 @@ public class JoinLogic {
     private static final String PREPARE_METADATA = "aerjoiner.match.prepare";
 
     public static void sendToServer(Player player, String serverName) {
+        AerJoiner plugin = AerJoiner.getPlugin(AerJoiner.class);
+        // 通知目标子服的 SBedwarsServerJoiner: 该玩家是通过 AerJoiner 匹配过来的，不要按 /server 拦截进 Lobby
+        try {
+            ByteArrayOutputStream payloadBytes = new ByteArrayOutputStream();
+            DataOutputStream payloadOut = new DataOutputStream(payloadBytes);
+            payloadOut.writeUTF(player.getUniqueId().toString());
+            byte[] payload = payloadBytes.toByteArray();
+
+            ByteArrayOutputStream fwd = new ByteArrayOutputStream();
+            DataOutputStream fwdOut = new DataOutputStream(fwd);
+            fwdOut.writeUTF("Forward");
+            fwdOut.writeUTF(serverName);
+            fwdOut.writeUTF("SBWJoinerMatch");
+            fwdOut.writeShort(payload.length);
+            fwdOut.write(payload);
+            player.sendPluginMessage(plugin, "BungeeCord", fwd.toByteArray());
+        } catch (IOException ignored) {
+        }
+
         ByteArrayOutputStream b = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(b);
         try {
@@ -30,7 +49,7 @@ public class JoinLogic {
         } catch (IOException e) {
             e.printStackTrace();
         }
-        player.sendPluginMessage(AerJoiner.getPlugin(AerJoiner.class), "BungeeCord", b.toByteArray());
+        player.sendPluginMessage(plugin, "BungeeCord", b.toByteArray());
     }
 
     private static boolean isMotdServerJoinable(ServerData server, CategoryData category) {
