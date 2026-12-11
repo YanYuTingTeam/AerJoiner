@@ -138,7 +138,7 @@ public class JoinLogic {
         int maxServers = plugin.getConfig().getInt("teleport_max_servers", 3);
         int checkInterval = plugin.getConfig().getInt("teleport_check_interval", 1);
         sendToServer(player, targetServer.getName());
-        sendTitle(player, "success");
+        //sendTitle(player, "success");
         final int[] retryCount = {0};
         int taskId = Bukkit.getScheduler().runTaskTimer(plugin, new Runnable() {
             @Override
@@ -239,7 +239,7 @@ public class JoinLogic {
                 if (!isCurrentMatch()) return;
                 if (!prepare) {
                     sendToServer(player, bungeeServerName);
-                    if (retryCount == 0) sendTitle(player, "success");
+                    //if (retryCount == 0) sendTitle(player, "success");
                     scheduleRetry();
                     return;
                 }
@@ -251,12 +251,12 @@ public class JoinLogic {
                     player.removeMetadata(PREPARE_METADATA, plugin);
                     if ("joined".equals(reply)) {
                         plugin.getTeleportLockManager().removeTeleportLock(player);
-                        sendTitle(player, "success");
+                        //sendTitle(player, "success");
                         return;
                     }
                     if ("ready".equals(reply)) {
                         sendToServer(player, bungeeServerName);
-                        sendTitle(player, "success");
+                        //sendTitle(player, "success");
                     } else if (reply == null) {
                         plugin.getLogger().fine("RedisManager > 匹配回执超时: " + fArenaName + " - " + redisAddress);
                     }
