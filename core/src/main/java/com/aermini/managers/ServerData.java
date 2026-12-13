@@ -36,4 +36,9 @@ public class ServerData {
     public void setServerAddress(String serverAddress) { this.serverAddress = serverAddress; }
     public String getRedisMode() { return redisMode; }
     public void setRedisMode(String redisMode) { this.redisMode = redisMode; }
+
+    // 同一房间可能被多个分组引用，同名地图也可能在不同模式或不同子服上运行。
+    String getRoomKey() {
+        return serverAddress.isEmpty() ? "motd:" + name : "redis:" + redisMode + ":" + serverAddress + ":" + arenaName;
+    }
 }

@@ -10,15 +10,9 @@ import org.bukkit.metadata.FixedMetadataValue;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Objects;
-import java.util.Random;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 public class JoinLogic {
-    private static final Random random = new Random();
     private static final String PREPARE_METADATA = "aerjoiner.match.prepare";
 
     public static void sendToServer(Player player, String serverName) {
@@ -31,23 +25,6 @@ public class JoinLogic {
             e.printStackTrace();
         }
         player.sendPluginMessage(AerJoiner.getPlugin(AerJoiner.class), "BungeeCord", b.toByteArray());
-    }
-
-    private static boolean isMotdServerJoinable(ServerData server, CategoryData category) {
-        if (category == null) return false;
-        String serverName = server.getName();
-        for (String prefix : category.getPrefixJoinablePatterns().keySet()) {
-            if (serverName.startsWith(prefix)) {
-                for (java.util.regex.Pattern p : category.getPrefixJoinablePatterns().get(prefix)) {
-                    if (p.matcher(server.getMotd()).find()) return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private static boolean isRedisServerJoinable(ServerData server, CategoryData category) {
-        return category.getJoinableStates().contains(server.getState());
     }
 
     public static void quickJoin(AerJoiner plugin, Player player, String categoryName) {
@@ -69,113 +46,73 @@ public class JoinLogic {
             return;
         }
 
-        List<ServerData> joinableServers = plugin.getServerManager().getServersInCategory(categoryName).stream()
-                .filter(server -> {
-                    if ("redis".equals(category.getMethod())) return isRedisServerJoinable(server, category);
-                    return isMotdServerJoinable(server, category);
-                })
-                .collect(Collectors.toList());
-
-        if (joinableServers.isEmpty()) {
+        MatchWindow.Target target = plugin.getServerManager().selectAndReserve(player.getUniqueId(), category, arenaName, null);
+        if (target == null) {
             sendTitle(player, "failed.no_room");
             return;
         }
 
         plugin.getTeleportLockManager().addTeleportLock(player, categoryName);
+        startTarget(plugin, player, category, target);
+    }
 
-        ServerData targetServer;
-        if (arenaName != null) {
-            targetServer = joinableServers.stream()
-                    .filter(s -> arenaName.equals(s.getArenaName()))
-                    .max(Comparator.comparingInt(ServerData::getPlayerCount))
-                    .orElse(selectServer(joinableServers, null));
-        } else {
-            targetServer = selectServer(joinableServers, null);
-        }
-
+    private static void startTarget(AerJoiner plugin, Player player, CategoryData category, MatchWindow.Target target) {
         TeleportLockManager.TeleportLockState lockState = plugin.getTeleportLockManager().getTeleportState(player);
-        lockState.setCurrentServer(targetServer.getName());
-
+        lockState.setCurrentServer(target.room.getName());
+        if (lockState.getTaskId() != null) Bukkit.getScheduler().cancelTask(lockState.getTaskId());
         if ("redis".equals(category.getMethod())) {
-            startRedisTeleportProcess(plugin, player, categoryName, targetServer, category);
+            startRedisTeleportProcess(plugin, player, target, category, lockState);
         } else {
-            startTeleportProcess(plugin, player, categoryName, targetServer);
+            startTeleportProcess(plugin, player, target, lockState);
         }
     }
 
-    private static ServerData selectServer(List<ServerData> availableServers, String excludeServer) {
-        List<ServerData> filteredServers = availableServers;
-        if (excludeServer != null) {
-            filteredServers = availableServers.stream()
-                    .filter(server -> !server.getName().equals(excludeServer))
-                    .collect(Collectors.toList());
+    private static void tryNextRoom(AerJoiner plugin, Player player, MatchWindow.Target previous,
+                                    TeleportLockManager.TeleportLockState lockState, int maxServers) {
+        if (lockState.getServerAttemptCount() < maxServers) {
+            ServerManager manager = plugin.getServerManager();
+            CategoryData category = manager.getCategory(lockState.getCategoryName());
+            MatchWindow.Target next = manager.selectAndReserve(player.getUniqueId(), category, null, previous);
+            if (next != null) {
+                lockState.incrementServerAttemptCount();
+                lockState.resetRetryCount();
+                startTarget(plugin, player, category, next);
+                return;
+            }
         }
-        if (filteredServers.isEmpty()) return null;
-
-        int maxPlayerCount = filteredServers.stream()
-                .max(Comparator.comparingInt(ServerData::getPlayerCount))
-                .map(ServerData::getPlayerCount)
-                .orElse(0);
-
-        List<ServerData> mostPopulatedServers = filteredServers.stream()
-                .filter(server -> server.getPlayerCount() == maxPlayerCount)
-                .collect(Collectors.toList());
-
-        return mostPopulatedServers.get(random.nextInt(mostPopulatedServers.size()));
+        failMatch(plugin, player);
     }
 
-    // ==================== MOTD 模式转服（不变） ====================
+    private static void failMatch(AerJoiner plugin, Player player) {
+        // 正常转服也会触发退出并清除匹配锁，此时占位必须保留到下次刷新。
+        plugin.getServerManager().releaseReservation(player.getUniqueId());
+        plugin.getTeleportLockManager().removeTeleportLock(player);
+        sendTitle(player, "failed.no_room");
+    }
 
-    private static void startTeleportProcess(AerJoiner plugin, Player player, String categoryName, ServerData targetServer) {
-        TeleportLockManager.TeleportLockState lockState = plugin.getTeleportLockManager().getTeleportState(player);
+    // ==================== MOTD 模式转服 ====================
 
-        // 取消旧定时器，避免切换房间后多个定时器同时运行
-        if (lockState != null && lockState.getTaskId() != null) {
-            Bukkit.getScheduler().cancelTask(lockState.getTaskId());
-        }
-
+    private static void startTeleportProcess(AerJoiner plugin, Player player, MatchWindow.Target target,
+                                             TeleportLockManager.TeleportLockState lockState) {
         int maxRetries = plugin.getConfig().getInt("teleport_max_retries", 3);
         int maxServers = plugin.getConfig().getInt("teleport_max_servers", 3);
         int checkInterval = plugin.getConfig().getInt("teleport_check_interval", 1);
-        sendToServer(player, targetServer.getName());
+        sendToServer(player, target.bungeeName);
         //sendTitle(player, "success");
         final int[] retryCount = {0};
         int taskId = Bukkit.getScheduler().runTaskTimer(plugin, new Runnable() {
             @Override
             public void run() {
-                if (!plugin.getTeleportLockManager().isTeleporting(player)) return;
+                if (plugin.getTeleportLockManager().getTeleportState(player) != lockState) return;
                 if (!player.isOnline()) {
                     plugin.getTeleportLockManager().removeTeleportLock(player);
                     return;
                 }
-                TeleportLockManager.TeleportLockState currentState = plugin.getTeleportLockManager().getTeleportState(player);
-                if (currentState == null || !currentState.getCurrentServer().equals(targetServer.getName())) return;
-
                 retryCount[0]++;
                 if (retryCount[0] <= maxRetries) {
-                    sendToServer(player, targetServer.getName());
+                    sendToServer(player, target.bungeeName);
                 } else {
-                    if (lockState.getServerAttemptCount() < maxServers) {
-                        lockState.incrementServerAttemptCount();
-                        lockState.resetRetryCount();
-
-                        CategoryData currentCategory = plugin.getServerManager().getCategory(categoryName);
-                        List<ServerData> joinableServers = plugin.getServerManager().getServersInCategory(categoryName).stream()
-                                .filter(server -> isMotdServerJoinable(server, currentCategory))
-                                .collect(Collectors.toList());
-
-                        ServerData nextServer = selectServer(joinableServers, targetServer.getName());
-                        if (nextServer != null) {
-                            lockState.setCurrentServer(nextServer.getName());
-                            startTeleportProcess(plugin, player, categoryName, nextServer);
-                        } else {
-                            plugin.getTeleportLockManager().removeTeleportLock(player);
-                            sendTitle(player, "failed.no_room");
-                        }
-                    } else {
-                        plugin.getTeleportLockManager().removeTeleportLock(player);
-                        sendTitle(player, "failed.no_room");
-                    }
+                    tryNextRoom(plugin, player, target, lockState, maxServers);
                 }
             }
         }, checkInterval * 20L, checkInterval * 20L).getTaskId();
@@ -186,41 +123,26 @@ public class JoinLogic {
 
     /**
      * Redis 模式:
-     * 1. 将 Redis 地址通过 ip-map 映射，再从 BungeeCord 配置查找对应服务器名
+     * 1. 选房时已通过 ip-map 解析目标服务器并占位，重发请求不再重复占位
      * 2. BedwarsRel 确认登记直登目标后再 Connect, 其他频道保留原加入流程
      * 3. 失败时重试，达到上限后尝试下一个房间
      */
     private static void startRedisTeleportProcess(final AerJoiner plugin, final Player player,
-                                                  final String categoryName,
-                                                  final ServerData targetGame, final CategoryData category) {
-        final TeleportLockManager.TeleportLockState lockState =
-                plugin.getTeleportLockManager().getTeleportState(player);
-
-        // 取消旧定时器，避免切换房间后多个定时器同时运行
-        if (lockState != null && lockState.getTaskId() != null) {
-            Bukkit.getScheduler().cancelTask(lockState.getTaskId());
-        }
-
+                                                  final MatchWindow.Target target, final CategoryData category,
+                                                  final TeleportLockManager.TeleportLockState lockState) {
         final int maxServers = plugin.getConfig().getInt("teleport_max_servers", 3);
         final int maxRetries = plugin.getConfig().getInt("teleport_max_retries", 3);
         final int checkInterval = plugin.getConfig().getInt("teleport_check_interval", 1);
 
         RedisManager redisManager = plugin.getRedisManager();
         if (redisManager == null) {
-            plugin.getTeleportLockManager().removeTeleportLock(player);
-            sendTitle(player, "failed.no_room");
+            failMatch(plugin, player);
             return;
         }
 
+        ServerData targetGame = target.room;
         String redisAddress = targetGame.getServerAddress();
-
-        // 用 ip-map 映射 + BungeeCord 地址表解析服务器名
-        String bungeeServerName = plugin.getServerManager().resolveBungeeServerName(redisAddress);
-        if (bungeeServerName == null) {
-            plugin.getTeleportLockManager().removeTeleportLock(player);
-            sendTitle(player, "failed.no_room");
-            return;
-        }
+        String bungeeServerName = target.bungeeName;
         final String fPlayerName = player.getUniqueId().toString();
         final String fMode = targetGame.getRedisMode();
         final String fArenaName = targetGame.getArenaName();
@@ -277,26 +199,7 @@ public class JoinLogic {
                         return;
                     }
 
-                    if (lockState.getServerAttemptCount() < maxServers) {
-                        CategoryData currentCategory = plugin.getServerManager().getCategory(categoryName);
-                        List<ServerData> joinableServers = plugin.getServerManager().getServersInCategory(categoryName).stream()
-                                .filter(server -> "redis".equals(currentCategory.getMethod())
-                                        && isRedisServerJoinable(server, currentCategory))
-                                .filter(server -> !Objects.equals(server.getArenaName(), fArenaName)
-                                        || !Objects.equals(server.getServerAddress(), redisAddress)
-                                        || !Objects.equals(server.getRedisMode(), fMode))
-                                .collect(Collectors.toList());
-
-                        ServerData nextGame = selectServer(joinableServers, null);
-                        if (nextGame != null) {
-                            lockState.incrementServerAttemptCount();
-                            lockState.setCurrentServer(nextGame.getArenaName());
-                            startRedisTeleportProcess(plugin, player, categoryName, nextGame, currentCategory);
-                            return;
-                        }
-                    }
-                    plugin.getTeleportLockManager().removeTeleportLock(player);
-                    sendTitle(player, "failed.no_room");
+                    tryNextRoom(plugin, player, target, lockState, maxServers);
                 }, checkInterval * 20L).getTaskId();
                 lockState.setTaskId(taskId);
             }

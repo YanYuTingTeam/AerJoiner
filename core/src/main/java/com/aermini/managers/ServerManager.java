@@ -12,6 +12,7 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -21,6 +22,8 @@ public class ServerManager {
     private final Map<String, CategoryData> categories = new ConcurrentHashMap<>();
     private final Map<String, PlaceholderGroup> placeholderGroups = new ConcurrentHashMap<>();
     private final Map<String, ServerData> servers = new ConcurrentHashMap<>();
+    private final AtomicBoolean updating = new AtomicBoolean();
+    private MatchWindow matchWindow;
     private final File serversFile;
     private Map<String, String> bungeeAddressToName = new HashMap<>();
     private Map<String, String> ipMap = new HashMap<>();
@@ -174,7 +177,8 @@ public class ServerManager {
 
     // ==================== 加载服务器分组 ====================
 
-    public void loadServers() {
+    public synchronized void loadServers() {
+        matchWindow = new MatchWindow(this::resolveBungeeServerName);
         // 重新加载 ip-map，确保 /aerjoiner reload 后 ip-map 也是最新的
         loadIpMap();
 
@@ -323,27 +327,45 @@ public class ServerManager {
 
     // ==================== 定时更新 ====================
 
-    private boolean isUpdating = false;
     public void updateAllServers() {
-        if (isUpdating) return;
-        isUpdating = true;
+        if (!updating.compareAndSet(false, true)) return;
         try {
+            // 网络请求期间仍按上一轮数据匹配。新人数和新占位窗口必须一起生效。
+            MatchWindow current;
+            synchronized (this) {
+                current = matchWindow;
+            }
+            Map<ServerData, SLPing.Response> pings = new HashMap<>();
             for (ServerData server : servers.values()) {
                 if (server.getState().isEmpty()) {
-                    updateServerStatusByPing(server);
+                    pings.put(server, ping(server));
                 }
             }
-            updateRedisGroups();
+            Map<CategoryData, Map<String, ServerData>> games = scanRedisGroups();
+            synchronized (this) {
+                if (current != matchWindow) return; // 刷新期间已重载配置
+                pings.forEach(this::applyPing);
+                games.forEach((category, rooms) -> {
+                    category.getCategoryServers().clear();
+                    category.getCategoryServers().putAll(rooms);
+                    category.getServerNames().clear();
+                    category.getServerNames().addAll(rooms.keySet());
+                });
+                matchWindow = new MatchWindow(this::resolveBungeeServerName);
+            }
         } finally {
-            isUpdating = false;
+            updating.set(false);
         }
     }
 
-    private void updateServerStatusByPing(ServerData server) {
+    private SLPing.Response ping(ServerData server) {
         String[] ipParts = server.getIp().split(":");
         String hostname = ipParts[0];
         int port = ipParts.length > 1 ? Integer.parseInt(ipParts[1]) : 25565;
-        SLPing.Response response = SLPing.ping(hostname, port, plugin.getConfig().getInt("timeout", 500));
+        return SLPing.ping(hostname, port, plugin.getConfig().getInt("timeout", 500));
+    }
+
+    private void applyPing(ServerData server, SLPing.Response response) {
         if (response != null) {
             server.setPlayerCount(response.online);
             server.setMaxPlayers(response.max);
@@ -359,30 +381,38 @@ public class ServerManager {
      * 定时 SCAN Redis 刷新房间数据
      * Redis 模式的房间从 Redis key 中发现（不依赖 BungeeCord 配置）
      */
-    private void updateRedisGroups() {
+    private Map<CategoryData, Map<String, ServerData>> scanRedisGroups() {
+        Map<CategoryData, Map<String, ServerData>> result = new HashMap<>();
         RedisManager redisManager = plugin.getRedisManager();
-        if (redisManager == null) return;
+        if (redisManager == null) return result;
 
         for (CategoryData category : categories.values()) {
             if (!"redis".equals(category.getMethod())) continue;
 
-            Set<String> currentNames = new HashSet<>();
             List<ServerData> games = redisManager.scanGames(
                     category.getRedisKeyPrefix(), category.getRedisModes(),
                     category.getServerFilter(), category.getArenaExclude()
             );
 
-            Map<String, ServerData> categoryServers = category.getCategoryServers();
-            categoryServers.clear();
-
+            Map<String, ServerData> rooms = new HashMap<>();
             for (ServerData game : games) {
-                currentNames.add(game.getArenaName());
-                categoryServers.put(game.getArenaName(), game);
+                rooms.put(game.getRoomKey(), game);
             }
-
-            category.getServerNames().clear();
-            category.getServerNames().addAll(currentNames);
+            result.put(category, rooms);
         }
+        return result;
+    }
+
+    synchronized MatchWindow.Target selectAndReserve(UUID player, CategoryData category,
+                                                      String preferredArena, MatchWindow.Target excluded) {
+        if (category == null || getCategory(category.getName()) != category) return null;
+        if ("redis".equals(category.getMethod()) && plugin.getRedisManager() == null) return null;
+        return matchWindow.selectAndReserve(player, category, getServersInCategory(category.getName()),
+                preferredArena, excluded);
+    }
+
+    synchronized void releaseReservation(UUID player) {
+        matchWindow.release(player);
     }
 
     // ==================== 查询方法 ====================
@@ -390,6 +420,8 @@ public class ServerManager {
     public CategoryData findCategoryForServer(String serverName) {
         for (CategoryData category : categories.values()) {
             if (category.getServerNames().contains(serverName)) return category;
+            if ("redis".equals(category.getMethod()) && category.getCategoryServers().values().stream()
+                    .anyMatch(room -> room.getArenaName().equals(serverName))) return category;
         }
         return null;
     }
@@ -408,14 +440,11 @@ public class ServerManager {
 
     public ServerData getServer(String name) { return servers.get(name); }
 
-    public Collection<ServerData> getServersInCategory(String categoryName) {
+    public synchronized Collection<ServerData> getServersInCategory(String categoryName) {
         CategoryData category = getCategory(categoryName);
         if (category == null) return Collections.emptyList();
         if ("redis".equals(category.getMethod())) {
-            return category.getServerNames().stream()
-                    .map(name -> category.getCategoryServers().get(name))
-                    .filter(Objects::nonNull)
-                    .collect(Collectors.toList());
+            return new ArrayList<>(category.getCategoryServers().values());
         }
         return getMotdServers(category.getServerNames());
     }
