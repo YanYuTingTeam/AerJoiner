@@ -19,6 +19,7 @@ public class ServerManager {
 
     private final AerJoiner plugin;
     private final Map<String, CategoryData> categories = new ConcurrentHashMap<>();
+    private final Map<String, PlaceholderGroup> placeholderGroups = new ConcurrentHashMap<>();
     private final Map<String, ServerData> servers = new ConcurrentHashMap<>();
     private final File serversFile;
     private Map<String, String> bungeeAddressToName = new HashMap<>();
@@ -179,6 +180,7 @@ public class ServerManager {
 
         FileConfiguration config = YamlConfiguration.loadConfiguration(serversFile);
         categories.clear();
+        placeholderGroups.clear();
         servers.clear();
         bungeeAddressToName.clear();
 
@@ -193,7 +195,7 @@ public class ServerManager {
             Object groupValue = config.get("group." + groupName);
 
             if (groupValue instanceof List) {
-                loadMotdGroup(config, groupName, (List<String>) groupValue, bungeeServers);
+                loadMotdGroup(config, groupName, config.getStringList("group." + groupName), bungeeServers);
             } else if (groupValue instanceof ConfigurationSection) {
                 ConfigurationSection groupSection = config.getConfigurationSection("group." + groupName);
                 String method = groupSection.getString("method", "motd");
@@ -208,24 +210,45 @@ public class ServerManager {
         }
     }
 
+    // PAPI 的汇总范围独立于匹配、GUI 和按 Bungee 前缀查询使用的服务器列表。
+    private static final class PlaceholderGroup {
+        final Set<String> sources = new LinkedHashSet<>();
+        final Set<String> motdServers = new HashSet<>();
+    }
+
     private void loadMotdGroup(FileConfiguration config, String groupName,
                                List<String> prefixes, Map<String, String> bungeeServers) {
         Set<String> serverNames = new HashSet<>();
         Map<String, Set<Pattern>> prefixJoinablePatterns = new HashMap<>();
+        boolean listGroup = config.isList("group." + groupName);
+        PlaceholderGroup placeholders = new PlaceholderGroup();
 
         for (String prefix : prefixes) {
             List<String> matchedServers = matchServersByPrefix(prefix, bungeeServers);
             serverNames.addAll(matchedServers);
+            // 直接查配置以支持后置声明。显式配置了 MOTD 规则的同名前缀沿用旧行为。
+            boolean hasMotdRules = config.contains("servers." + prefix);
+            if (listGroup && !hasMotdRules
+                    && "redis".equals(config.getString("group." + prefix + ".method"))) {
+                placeholders.sources.add(prefix);
+            } else {
+                placeholders.motdServers.addAll(matchedServers);
+            }
             Set<Pattern> patterns = new HashSet<>();
-            if (config.getConfigurationSection("servers") != null && config.contains("servers." + prefix)) {
+            if (hasMotdRules) {
                 List<String> patternStrings = config.getStringList("servers." + prefix);
                 for (String patternStr : patternStrings) patterns.add(Pattern.compile(patternStr, Pattern.DOTALL));
             }
             prefixJoinablePatterns.put(prefix, patterns);
         }
 
+        if (!placeholders.sources.isEmpty()) {
+            // 只保存来源，PAPI 每次从子组读取当前房间，不额外扫描 Redis。
+            if (!placeholders.motdServers.isEmpty()) placeholders.sources.add(groupName);
+            placeholderGroups.put(groupName, placeholders);
+        }
         if (serverNames.isEmpty()) {
-            plugin.getLogger().warning("分组 '" + groupName + "' 没有任何服务器");
+            if (placeholders.sources.isEmpty()) plugin.getLogger().warning("分组 '" + groupName + "' 没有任何服务器");
             return;
         }
 
@@ -373,6 +396,16 @@ public class ServerManager {
 
     public CategoryData getCategory(String name) { return categories.get(name); }
 
+    public Set<String> getPlaceholderSources(String name) {
+        PlaceholderGroup group = placeholderGroups.get(name);
+        return group == null ? Collections.singleton(name) : Collections.unmodifiableSet(group.sources);
+    }
+
+    public Collection<ServerData> getServersForPlaceholderSource(String source) {
+        PlaceholderGroup group = placeholderGroups.get(source);
+        return group == null ? getServersInCategory(source) : getMotdServers(group.motdServers);
+    }
+
     public ServerData getServer(String name) { return servers.get(name); }
 
     public Collection<ServerData> getServersInCategory(String categoryName) {
@@ -384,7 +417,11 @@ public class ServerManager {
                     .filter(Objects::nonNull)
                     .collect(Collectors.toList());
         }
-        return category.getServerNames().stream()
+        return getMotdServers(category.getServerNames());
+    }
+
+    private Collection<ServerData> getMotdServers(Set<String> names) {
+        return names.stream()
                 .map(this::getServer)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toList());

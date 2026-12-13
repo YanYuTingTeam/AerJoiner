@@ -3,6 +3,7 @@ package com.aermini.placeholder;
 import com.aermini.AerJoiner;
 import com.aermini.managers.CategoryData;
 import com.aermini.managers.ServerData;
+import com.aermini.managers.ServerManager;
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
 import org.bukkit.entity.Player;
 
@@ -46,11 +47,9 @@ public class AerJoinerExpansion extends PlaceholderExpansion {
             }
         }
 
-        Collection<ServerData> servers;
-
+        ServerManager manager = plugin.getServerManager();
         if (isServerPrefixMode) {
-            String prefix = name;
-            servers = plugin.getServerManager().getServersByPrefix(prefix);
+            Collection<ServerData> servers = manager.getServersByPrefix(name);
             if (servers == null || servers.isEmpty()) return "0";
 
             switch (actualType) {
@@ -60,51 +59,41 @@ public class AerJoinerExpansion extends PlaceholderExpansion {
             }
         }
 
-        CategoryData category = plugin.getServerManager().getCategory(name);
-        if (category == null) return "0";
-        servers = plugin.getServerManager().getServersInCategory(name);
-        if (servers == null || servers.isEmpty()) return "0";
+        Set<String> sources = manager.getPlaceholderSources(name);
+        long total = 0;
+        for (String source : sources) {
+            CategoryData category = manager.getCategory(source);
+            if (category == null) continue;
+            Collection<ServerData> servers = manager.getServersForPlaceholderSource(source);
+            if (servers.isEmpty()) continue;
 
+            switch (actualType) {
+                case "o": total += servers.stream().mapToLong(ServerData::getPlayerCount).sum(); break;
+                case "ar": total += servers.size(); break;
+                case "r":
+                case "sr":
+                    boolean joinable = "r".equals(actualType);
+                    total += servers.stream().filter(server -> isJoinable(server, category) == joinable).count();
+                    break;
+                case "m":
+                    // 纯 MOTD 分组保持原有行为，不提供 m 占位符。
+                    if (sources.size() == 1 && "motd".equals(category.getMethod())) return null;
+                    total += servers.stream().mapToLong(ServerData::getMaxPlayers).sum();
+                    break;
+                default: return null;
+            }
+        }
+        return String.valueOf(total);
+    }
+
+    private boolean isJoinable(ServerData server, CategoryData category) {
         if ("redis".equals(category.getMethod())) {
-            return handleRedisPlaceholder(actualType, servers, category.getJoinableStates());
-        } else {
-            return handleMotdPlaceholder(actualType, servers, category.getPrefixJoinablePatterns());
+            return category.getJoinableStates().contains(server.getState());
         }
-    }
-
-    private String handleRedisPlaceholder(String actualType, Collection<ServerData> servers, Set<String> joinableStates) {
-        switch (actualType) {
-            case "o": return String.valueOf(servers.stream().mapToInt(ServerData::getPlayerCount).sum());
-            case "r": return String.valueOf(servers.stream().filter(s -> joinableStates.contains(s.getState())).count());
-            case "ar": return String.valueOf(servers.size());
-            case "sr": return String.valueOf(servers.stream().filter(s -> !joinableStates.contains(s.getState())).count());
-            case "m": return String.valueOf(servers.stream().mapToInt(ServerData::getMaxPlayers).sum());
-            default: return null;
-        }
-    }
-
-    private String handleMotdPlaceholder(String actualType, Collection<ServerData> servers,
-                                           Map<String, Set<Pattern>> joinablePatterns) {
-        switch (actualType) {
-            case "o": return String.valueOf(servers.stream().mapToInt(ServerData::getPlayerCount).sum());
-            case "r":
-                return String.valueOf(servers.stream()
-                        .filter(server -> isMotdServerJoinable(server.getName(), server.getMotd(), joinablePatterns))
-                        .count());
-            case "ar": return String.valueOf(servers.size());
-            case "sr":
-                return String.valueOf(servers.stream()
-                        .filter(server -> !isMotdServerJoinable(server.getName(), server.getMotd(), joinablePatterns))
-                        .count());
-            default: return null;
-        }
-    }
-
-    private boolean isMotdServerJoinable(String serverName, String motd, Map<String, Set<Pattern>> prefixPatterns) {
-        for (String prefix : prefixPatterns.keySet()) {
-            if (serverName.startsWith(prefix)) {
-                for (Pattern pattern : prefixPatterns.get(prefix)) {
-                    if (pattern.matcher(motd).find()) return true;
+        for (Map.Entry<String, Set<Pattern>> entry : category.getPrefixJoinablePatterns().entrySet()) {
+            if (server.getName().startsWith(entry.getKey())) {
+                for (Pattern pattern : entry.getValue()) {
+                    if (pattern.matcher(server.getMotd()).find()) return true;
                 }
             }
         }
